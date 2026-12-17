@@ -1,0 +1,3 @@
+[submodule "mosaiclauncher"]
+	path = mosaiclauncher
+	url = https://github.com/Playmosaic/mosaiclauncher.git

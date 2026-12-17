@@ -1,0 +1,14 @@
+backend_url = "https://playmosaic.fun/"
+project_name = "mosaic"
+public_keys = ["I7/rW2IQkVrQKcF5b5MxYvgom2DfJSLWtYz79zG2uHM="]
+max_accounts = 3
+parallel_downloads = 10
+ram_cap_gb = 16
+ram_share_percent = 60
+default_language = "ru"
+
+[branding]
+name = "Mosaic"
+gold = "#22c55e"
+logo = "branding/logo.svg"
+tray_icon = "branding/tray.png"
