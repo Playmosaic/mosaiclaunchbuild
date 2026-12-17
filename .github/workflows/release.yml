@@ -40,7 +40,9 @@ jobs:
             os: windows
             arch: x86_64
             exe: .exe
-          - runner: macos-latest
+          # GitHub cancelled the native ARM runner allocation. Xcode's SDK
+          # supports cross-compiling the same Apple Silicon target on Intel.
+          - runner: macos-15-intel
             target: aarch64-apple-darwin
             os: macos
             arch: arm64
