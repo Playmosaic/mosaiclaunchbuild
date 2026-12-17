@@ -9,7 +9,9 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  EQUIL_BUILD: 1000${{ github.run_number }}
+  EQUIL_BUILD: "1000${{ github.run_number }}"
+  CARGO_PROFILE_RELEASE_LTO: thin
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "8"
   # The program names, the [[bin]] names of Cargo.toml and prestarter/Cargo.toml.
   # The file names of the release, the AppImages and the macOS app follow them.
   LAUNCHER_BIN: MosaicLauncher
@@ -20,10 +22,15 @@ env:
 permissions:
   contents: read
 
+concurrency:
+  group: launcher-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     name: build (${{ matrix.os }}-${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -96,10 +103,10 @@ jobs:
             libxkbcommon-x11-dev libzstd-dev
 
       - name: Build the launcher
-        run: cargo build --release --target "$TARGET"
+        run: cargo build --locked --release --target "$TARGET"
 
       - name: Build the prestarter
-        run: cargo build --release --target "$TARGET" --manifest-path prestarter/Cargo.toml
+        run: cargo build --locked --release --target "$TARGET" --manifest-path prestarter/Cargo.toml
 
       - name: Collect the binaries
         run: |
@@ -223,10 +230,16 @@ jobs:
             --password "$APPLE_APP_PASSWORD" --wait
           xcrun stapler staple "$app"
 
+      - name: Ad-hoc sign the macOS binaries
+        if: runner.os == 'macOS' && (env.MACOS_CERTIFICATE == '' || env.MACOS_SIGNING_IDENTITY == '')
+        run: |
+          codesign --force --sign - "dist/$LAUNCHER_BIN"
+          codesign --force --sign - "dist/$PRESTARTER_BIN"
+          codesign --force --sign - "stage/$PRESTARTER_BIN.app/Contents/MacOS/$PRESTARTER_BIN"
+          codesign --force --sign - "stage/$PRESTARTER_BIN.app"
+
       - name: Check the code signatures
-        if: >-
-          runner.os == 'macOS' && (matrix.arch == 'arm64'
-          || (env.MACOS_CERTIFICATE != '' && env.MACOS_SIGNING_IDENTITY != ''))
+        if: runner.os == 'macOS'
         run: |
           set -euo pipefail
           for f in "dist/$LAUNCHER_BIN" "dist/$PRESTARTER_BIN"; do
@@ -244,9 +257,12 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: collect
+    name: Publish GitHub release
     needs: [build]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -311,3 +327,17 @@ jobs:
           name: release-artifacts
           path: artifacts.txt
           if-no-files-found: error
+
+
+      - name: Create the release for the Mosaic server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="launcher-$EQUIL_BUILD"
+          tar -czf mosaic-build.tar.gz artifacts.txt artifacts downloads
+          sha256sum mosaic-build.tar.gz > mosaic-build.tar.gz.sha256
+          gh release create "$tag" mosaic-build.tar.gz mosaic-build.tar.gz.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "Mosaic Launcher $EQUIL_BUILD" \
+            --notes "Windows x86-64, macOS Apple Silicon and Intel, Linux x86-64 and ARM64."
